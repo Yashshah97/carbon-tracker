@@ -1,13 +1,34 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 
 const API_URL = 'http://localhost:8000/api';
+
+// Export to CSV function
+const exportToCSV = (data, filename) => {
+  const csv = convertToCSV(data);
+  const element = document.createElement("a");
+  element.setAttribute("href", "data:text/csv;charset=utf-8," + encodeURIComponent(csv));
+  element.setAttribute("download", filename);
+  element.style.display = "none";
+  document.body.appendChild(element);
+  element.click();
+  document.body.removeChild(element);
+};
+
+const convertToCSV = (data) => {
+  if (!Array.isArray(data)) return '';
+  const headers = Object.keys(data[0]);
+  const csv = [headers.join(','), ...data.map(row => headers.map(field => row[field]).join(','))];
+  return csv.join('\n');
+};
 
 function App() {
   const [currentPage, setCurrentPage] = useState('dashboard');
   const [userId, setUserId] = useState(1);
   const [stats, setStats] = useState(null);
   const [offsets, setOffsets] = useState([]);
+  const [analytics, setAnalytics] = useState(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const fetchStats = async () => {
     try {
@@ -27,9 +48,27 @@ function App() {
     }
   };
 
+  const fetchAnalytics = async () => {
+    try {
+      const [trends, breakdown, impact] = await Promise.all([
+        axios.get(`${API_URL}/analytics/emissions-trends/${userId}`),
+        axios.get(`${API_URL}/analytics/category-breakdown/${userId}`),
+        axios.get(`${API_URL}/analytics/offset-impact/${userId}`)
+      ]);
+      setAnalytics({
+        trends: trends.data,
+        breakdown: breakdown.data,
+        impact: impact.data
+      });
+    } catch (error) {
+      console.error('Error fetching analytics:', error);
+    }
+  };
+
   React.useEffect(() => {
     if (currentPage === 'dashboard') {
       fetchStats();
+      fetchAnalytics();
     } else if (currentPage === 'marketplace') {
       fetchOffsets();
     }
@@ -38,10 +77,18 @@ function App() {
   return (
     <div style={styles.app}>
       <header style={styles.header}>
-        <h1>🌍 Carbon Footprint Tracker</h1>
-        <nav style={styles.nav}>
+        <div style={styles.headerContainer}>
+          <h1 style={styles.title}>🌍 Carbon Tracker</h1>
+          <button 
+            style={styles.mobileMenuBtn}
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+          >
+            ☰
+          </button>
+        </div>
+        <nav style={{...styles.nav, display: mobileMenuOpen ? 'flex' : styles.nav.display}}>
           <button
-            onClick={() => setCurrentPage('dashboard')}
+            onClick={() => { setCurrentPage('dashboard'); setMobileMenuOpen(false); }}
             style={{
               ...styles.navBtn,
               backgroundColor: currentPage === 'dashboard' ? '#4CAF50' : '#ddd'
@@ -50,7 +97,7 @@ function App() {
             Dashboard
           </button>
           <button
-            onClick={() => setCurrentPage('calculator')}
+            onClick={() => { setCurrentPage('calculator'); setMobileMenuOpen(false); }}
             style={{
               ...styles.navBtn,
               backgroundColor: currentPage === 'calculator' ? '#4CAF50' : '#ddd'
@@ -59,7 +106,7 @@ function App() {
             Calculator
           </button>
           <button
-            onClick={() => setCurrentPage('marketplace')}
+            onClick={() => { setCurrentPage('marketplace'); setMobileMenuOpen(false); }}
             style={{
               ...styles.navBtn,
               backgroundColor: currentPage === 'marketplace' ? '#4CAF50' : '#ddd'
@@ -71,7 +118,7 @@ function App() {
       </header>
 
       <main style={styles.main}>
-        {currentPage === 'dashboard' && <Dashboard stats={stats} userId={userId} />}
+        {currentPage === 'dashboard' && <Dashboard stats={stats} analytics={analytics} userId={userId} />}
         {currentPage === 'calculator' && <Calculator userId={userId} />}
         {currentPage === 'marketplace' && <Marketplace offsets={offsets} userId={userId} />}
       </main>
@@ -79,10 +126,20 @@ function App() {
   );
 }
 
-function Dashboard({ stats, userId }) {
+function Dashboard({ stats, analytics, userId }) {
   return (
     <div style={styles.section}>
-      <h2>Your Carbon Dashboard</h2>
+      <div style={styles.sectionHeader}>
+        <h2>Your Carbon Dashboard</h2>
+        {stats && (
+          <button 
+            onClick={() => exportToCSV([stats], 'carbon-stats.csv')}
+            style={styles.exportBtn}
+          >
+            📥 Export CSV
+          </button>
+        )}
+      </div>
       {stats ? (
         <div style={styles.grid}>
           <div style={styles.card}>
@@ -109,6 +166,15 @@ function Dashboard({ stats, userId }) {
         </div>
       ) : (
         <p>Loading statistics...</p>
+      )}
+      
+      {analytics?.impact && (
+        <div style={{...styles.card, marginTop: '20px', backgroundColor: '#e8f5e9'}}>
+          <h3>🌱 Your Offset Impact</h3>
+          <p>{analytics.impact.impact_summary}</p>
+          <p>Cost per metric ton: ${analytics.impact.cost_per_metric_ton_usd.toFixed(2)}</p>
+          {analytics.impact.carbon_neutral && <p style={{color: 'green', fontWeight: 'bold'}}>✅ Carbon Neutral!</p>}
+        </div>
       )}
     </div>
   );
@@ -250,24 +316,61 @@ const styles = {
     backgroundColor: '#2c3e50',
     color: 'white',
     padding: '20px',
-    textAlign: 'center'
+    position: 'sticky',
+    top: 0,
+    zIndex: 100
+  },
+  headerContainer: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center'
+  },
+  title: {
+    margin: '0',
+    fontSize: 'clamp(24px, 5vw, 32px)'
+  },
+  mobileMenuBtn: {
+    display: 'none',
+    backgroundColor: 'transparent',
+    color: 'white',
+    border: 'none',
+    fontSize: '24px',
+    cursor: 'pointer',
+    '@media (max-width: 600px)': {
+      display: 'block'
+    }
   },
   nav: {
     marginTop: '10px',
     display: 'flex',
     justifyContent: 'center',
-    gap: '10px'
+    gap: '10px',
+    flexWrap: 'wrap',
+    '@media (max-width: 600px)': {
+      flexDirection: 'column',
+      width: '100%'
+    }
   },
   navBtn: {
     padding: '10px 20px',
     border: 'none',
     cursor: 'pointer',
-    borderRadius: '4px'
+    borderRadius: '4px',
+    fontSize: '14px',
+    flex: '1 1 auto',
+    minWidth: '100px',
+    '@media (max-width: 600px)': {
+      width: '100%'
+    }
   },
   main: {
     maxWidth: '1200px',
     margin: '20px auto',
-    padding: '20px'
+    padding: '20px',
+    '@media (max-width: 600px)': {
+      padding: '10px',
+      marginTop: '10px'
+    }
   },
   section: {
     backgroundColor: 'white',
@@ -275,20 +378,46 @@ const styles = {
     borderRadius: '8px',
     boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
   },
+  sectionHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: '20px',
+    '@media (max-width: 600px)': {
+      flexDirection: 'column',
+      gap: '10px'
+    }
+  },
+  exportBtn: {
+    backgroundColor: '#2196F3',
+    color: 'white',
+    padding: '10px 15px',
+    border: 'none',
+    borderRadius: '4px',
+    cursor: 'pointer',
+    fontSize: '14px'
+  },
   grid: {
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
     gap: '20px',
-    marginTop: '20px'
+    marginTop: '20px',
+    '@media (max-width: 600px)': {
+      gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+      gap: '10px'
+    }
   },
   card: {
     backgroundColor: '#f9f9f9',
     padding: '20px',
     borderRadius: '8px',
-    border: '1px solid #ddd'
+    border: '1px solid #ddd',
+    '@media (max-width: 600px)': {
+      padding: '15px'
+    }
   },
   bigNumber: {
-    fontSize: '28px',
+    fontSize: 'clamp(20px, 5vw, 28px)',
     fontWeight: 'bold',
     color: '#4CAF50',
     margin: '10px 0'
@@ -307,7 +436,11 @@ const styles = {
     border: 'none',
     borderRadius: '4px',
     cursor: 'pointer',
-    fontSize: '16px'
+    fontSize: '16px',
+    width: '100%',
+    '@media (max-width: 600px)': {
+      fontSize: '14px'
+    }
   },
   result: {
     backgroundColor: '#e8f5e9',

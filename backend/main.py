@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
 # Import routers
-from routes import auth, carbon_calculator, marketplace
+from routes import auth, carbon_calculator, marketplace, analytics
 
 # Lifespan context manager
 @asynccontextmanager
@@ -36,6 +36,7 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/auth", tags=["Authentication"])
 app.include_router(carbon_calculator.router, prefix="/api/carbon", tags=["Carbon Calculator"])
 app.include_router(marketplace.router, prefix="/api/marketplace", tags=["Offset Marketplace"])
+app.include_router(analytics.router, prefix="/api/analytics", tags=["Analytics"])
 
 @app.get("/")
 async def root():
